@@ -183,6 +183,34 @@
             <span class="hidden sm:inline-flex items-center gap-1 text-[11px] text-slate-400"><span class="kbd">⌘</span>+<span class="kbd">Enter</span> save</span>
           </div>
 
+          <!-- Screenshot Dropzone (ErrLog Vision — On-Device OCR) -->
+          <div id="ocr-dropzone" class="mb-4 rounded-xl border-2 border-dashed border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 p-3.5 transition hover:border-indigo-400">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <img id="ocr-preview" alt="Screenshot preview" class="hidden w-12 h-12 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0" />
+                <div class="min-w-0">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="text-xs font-semibold text-slate-800 dark:text-slate-100">Drop or Paste MCQ Screenshot</span>
+                    <span class="px-1.5 py-0.5 text-[10px] font-medium rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">100% On-Device</span>
+                  </div>
+                  <p id="ocr-status" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">Press Cmd/Ctrl+V, drag an image here, or choose a file to auto-fill prompt, answer &amp; subject.</p>
+                </div>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <label class="px-2.5 py-1.5 text-[11px] font-medium rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer transition">
+                  Choose Image
+                  <input id="ocr-file-input" type="file" accept="image/*" class="hidden" />
+                </label>
+                <button id="ocr-clear-btn" type="button" class="hidden px-2 py-1.5 text-[11px] font-medium rounded-lg text-slate-500 hover:text-rose-600 transition">Clear</button>
+              </div>
+            </div>
+            <div id="ocr-progress-wrap" class="hidden mt-2.5">
+              <div class="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                <div id="ocr-progress-bar" class="h-full bg-indigo-600 transition-all duration-150" style="width: 0%"></div>
+              </div>
+            </div>
+          </div>
+
           <form id="add-form" class="space-y-4">
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
@@ -1532,8 +1560,171 @@
         }
       });
 
+      // ErrLog Vision: Lazy On-Device OCR (Screenshot -> Auto-Fill)
+      const OCR_SUBJECT_KEYWORDS = [
+        ['Pharmacology', /\b(drug|dose|mechanism|receptor|agonist|antagonist|inhibitor|antibiotic|side effect|adverse|toxicity|half[- ]life|CYP|beta[- ]blocker|ACE|NSAID|opioid|chemo)\b/i],
+        ['Pathology', /\b(biopsy|histolog|neoplasm|carcinoma|sarcoma|lymphoma|granuloma|necrosis|apoptosis|stain|IHC|CD\d+|mutat|translocation|t\(\d+;\d+\)|amyloid|hyperplasia)\b/i],
+        ['Microbiology', /\b(bacteria|virus|fungus|parasite|gram[- ](positive|negative)|culture|agar|PCR|ELISA|staph|strep|candida|malaria|hiv|hepatitis|mycobacter|spore)\b/i],
+        ['Medicine', /\b(ECG|echo|troponin|hypertension|heart failure|cirrhosis|dialysis|eGFR|RTA|DKA|sepsis|lupus|SLE|asthma|COPD|stroke|NIHSS|electrolyte|hyponatremia)\b/i],
+        ['Surgery', /\b(hernia|laparoscop|perforation|abscess|appendic|cholecyst|trauma|FAST|GCS|burn|parkland|thyroidectomy|mastectomy|incision|anastomosis|hemorrhoid|fistula)\b/i],
+        ['OBG', /\b(pregnan|trimester|placenta|preeclampsia|eclampsia|cervi|uter|ovary|gestation|labour|labor|forceps|caesarean|cesarean|postpartum|PPH|endometri|menstru)\b/i],
+        ['Pediatrics', /\b(neonate|newborn|infant|apgar|vaccin|milestone|kwashiorkor|marasmus|rickets|kernicterus|neonatal|jaundice|kawasaki|tetralogy|milestone)\b/i],
+        ['Orthopaedics', /\b(fracture|dislocation|splint|cast|osteomyelit|osteosarcom|ligament|meniscus|scoliosis|clubfoot|CTEV|nerve palsy|colles|monteggia|galeazzi)\b/i],
+        ['Ophthalmology', /\b(retina|glaucoma|cataract|cornea|uveitis|macula|optic|fundus|visual field|conjunctiv|strabismus|myopia|IOP|slit[- ]lamp)\b/i],
+        ['ENT', /\b(tympanic|otitis|mastoid|cochlea|vertigo|tinnitus|sinusitis|epistaxis|larynx|vocal cord|tonsil|audiometry|rinne|weber|cholesteatoma)\b/i],
+        ['Radiology', /\b(X[- ]ray|CT scan|MRI|ultrasound|USG|radiograph|hyperintense|hypodense|ground[- ]glass|sign on|barium|angiogram|T1[- ]weighted|T2[- ]weighted)\b/i],
+        ['Dermatology', /\b(rash|plaque|vesicle|bulla|macule|papule|pustule|alopecia|psoriasis|eczema|pemphigus|vitiligo|koebner|nikolsky|scabies|tinea)\b/i],
+        ['Psychiatry', /\b(schizophren|bipolar|depress|mania|OCD|PTSD|panic|delusion|hallucination|SSRI|lithium|antipsychotic|DSM|anorexia|bulimia)\b/i],
+        ['Anaesthesia', /\b(intubat|laryngoscop|propofol|ketamine|succinylcholine|MAC|spinal|epidural|malignant hyperthermia|mallampati|anesthetic)\b/i],
+        ['FMT', /\b(rigor mortis|livor|autopsy|poison|toxicolog|IPC|BNS|section \d+|dying declaration|hanging|strangulation|drowning|forensic|injury)\b/i],
+        ['PSM', /\b(incidence|prevalence|sensitivity|specificity|odds ratio|relative risk|cohort|case[- ]control|epidemiolog|screening|vaccine schedule|NITI|NFHS|WHO)\b/i],
+        ['Biochemistry', /\b(enzyme|ATP|glycolysis|krebs|urea cycle|vitamin|deficiency|ketone|beta[- ]oxidation|DNA|RNA|transcription|translation|codon|amino acid)\b/i],
+        ['Physiology', /\b(action potential|cardiac output|GFR|surfactant|compliance|preload|afterload|baroreceptor|Frank[- ]Starling|resting membrane)\b/i],
+        ['Anatomy', /\b(artery|vein|nerve supply|muscle|insertion|origin|foramen|triangle|fossa|ligament|dermatome|brachial plexus|cranial nerve)\b/i],
+      ];
+
+      function guessSubjectFromText(text) {
+        let best = null;
+        let bestScore = 0;
+        for (const [subj, rx] of OCR_SUBJECT_KEYWORDS) {
+          if (!SUBJECTS.includes(subj)) continue;
+          const matches = text.match(new RegExp(rx.source, 'gi'));
+          const score = matches ? matches.length : 0;
+          if (score > bestScore) { bestScore = score; best = subj; }
+        }
+        return best;
+      }
+
+      function splitMcqOcrText(raw) {
+        const clean = String(raw || '').replace(/\r/g, '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+        const ansMatch = clean.search(/\b(correct\s+answer|answer|ans|explanation|solution|takeaway|pearl)\s*[:\-]/i);
+        let preAns = ansMatch >= 0 ? clean.slice(0, ansMatch).trim() : clean;
+        let trigger = ansMatch >= 0 ? clean.slice(ansMatch).replace(/\s+/g, ' ').trim().slice(0, 420) : '';
+        const optMatch = preAns.search(/(?:^|\n)\s*(?:\(?[A-D1-4]\)?[.)]\s+)/m);
+        const prompt = (optMatch >= 0 ? preAns.slice(0, optMatch) : preAns).replace(/\s+/g, ' ').trim().slice(0, 420);
+        const hasNegTrap = /\b(except|not\s+true|false|incorrect|least\s+likely|all\s+except)\b/i.test(prompt);
+        const subject = guessSubjectFromText(clean);
+        return { prompt, trigger, subject, hasNegTrap };
+      }
+
+      let tesseractLoadPromise = null;
+      function loadTesseract() {
+        if (window.Tesseract) return Promise.resolve(window.Tesseract);
+        if (tesseractLoadPromise) return tesseractLoadPromise;
+        tesseractLoadPromise = new Promise((resolve, reject) => {
+          const s = document.createElement('script');
+          s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+          s.async = true;
+          s.onload = () => resolve(window.Tesseract);
+          s.onerror = () => { tesseractLoadPromise = null; reject(new Error('Could not load OCR engine. Check your internet connection.')); };
+          document.head.appendChild(s);
+        });
+        return tesseractLoadPromise;
+      }
+
+      function wireScreenshotOcr() {
+        const zone = $('ocr-dropzone');
+        const input = $('ocr-file-input');
+        const preview = $('ocr-preview');
+        const status = $('ocr-status');
+        const clearBtn = $('ocr-clear-btn');
+        const pWrap = $('ocr-progress-wrap');
+        const pBar = $('ocr-progress-bar');
+        if (!zone || !input) return;
+
+        let currentObjUrl = null;
+        const resetZone = () => {
+          if (currentObjUrl) { URL.revokeObjectURL(currentObjUrl); currentObjUrl = null; }
+          preview.classList.add('hidden');
+          preview.src = '';
+          clearBtn.classList.add('hidden');
+          pWrap.classList.add('hidden');
+          pBar.style.width = '0%';
+          input.value = '';
+          status.textContent = 'Press Cmd/Ctrl+V, drag an image here, or choose a file to auto-fill prompt, answer & subject.';
+        };
+        clearBtn.addEventListener('click', resetZone);
+
+        async function processImageFile(file) {
+          if (!file || !file.type.startsWith('image/')) {
+            status.textContent = 'Please paste or drop an image file (PNG, JPG, WebP).';
+            return;
+          }
+          if (currentObjUrl) URL.revokeObjectURL(currentObjUrl);
+          currentObjUrl = URL.createObjectURL(file);
+          preview.src = currentObjUrl;
+          preview.classList.remove('hidden');
+          clearBtn.classList.remove('hidden');
+          pWrap.classList.remove('hidden');
+          pBar.style.width = '8%';
+          status.textContent = 'Loading on-device OCR engine (first run downloads ~2 MB)...';
+          try {
+            const Tesseract = await loadTesseract();
+            status.textContent = 'Reading screenshot locally…';
+            const { data } = await Tesseract.recognize(file, 'eng', {
+              logger: (m) => {
+                if (m.status === 'recognizing text' && typeof m.progress === 'number') {
+                  const pct = Math.max(10, Math.round(m.progress * 100));
+                  pBar.style.width = pct + '%';
+                  status.textContent = `Reading screenshot locally… ${pct}%`;
+                }
+              },
+            });
+            const parsed = splitMcqOcrText(data && data.text ? data.text : '');
+            if (parsed.prompt && !$('add-prompt').value.trim()) {
+              $('add-prompt').value = parsed.prompt;
+            }
+            if (parsed.trigger && !$('add-trigger').value.trim()) {
+              $('add-trigger').value = parsed.trigger;
+            }
+            if (parsed.subject) {
+              $('add-subject').value = parsed.subject;
+            }
+            pBar.style.width = '100%';
+            const notes = [];
+            if (parsed.subject) notes.push(`Subject: ${parsed.subject}`);
+            if (parsed.hasNegTrap) notes.push('Negative stem detected (EXCEPT/NOT) — consider "Silly misread"');
+            status.textContent = parsed.prompt
+              ? `Auto-filled from screenshot. ${notes.join(' · ') || 'Review, tap a mistake chip, and save.'}`
+              : 'Could not detect clear text. Try a tighter crop of the question.';
+          } catch (err) {
+            status.textContent = err && err.message ? err.message : 'OCR failed. Try another screenshot.';
+          }
+        }
+
+        input.addEventListener('change', () => {
+          if (input.files && input.files[0]) processImageFile(input.files[0]);
+        });
+        ['dragenter', 'dragover'].forEach((evt) => {
+          zone.addEventListener(evt, (e) => {
+            e.preventDefault();
+            zone.classList.add('border-indigo-500', 'bg-indigo-50/40', 'dark:bg-indigo-950/30');
+          });
+        });
+        ['dragleave', 'drop'].forEach((evt) => {
+          zone.addEventListener(evt, (e) => {
+            e.preventDefault();
+            zone.classList.remove('border-indigo-500', 'bg-indigo-50/40', 'dark:bg-indigo-950/30');
+          });
+        });
+        zone.addEventListener('drop', (e) => {
+          const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+          if (f) processImageFile(f);
+        });
+        document.addEventListener('paste', (e) => {
+          if (currentTab !== 'add') return;
+          const items = e.clipboardData && e.clipboardData.items ? Array.from(e.clipboardData.items) : [];
+          const imgItem = items.find((it) => it.type && it.type.startsWith('image/'));
+          if (imgItem) {
+            e.preventDefault();
+            processImageFile(imgItem.getAsFile());
+          }
+        });
+      }
+
       // Boot
       initSelectors();
+      wireScreenshotOcr();
       updateBadges();
       switchTab('revise');
     })();
