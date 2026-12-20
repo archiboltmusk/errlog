@@ -1,0 +1,1542 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ErrLog — Fast Mistake Revision</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'ui-sans-serif', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'],
+            mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    html, body {
+      overflow-x: hidden;
+    }
+    .kbd {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 1.35rem;
+      height: 1.35rem;
+      padding: 0 0.35rem;
+      font-size: 0.7rem;
+      font-weight: 600;
+      line-height: 1;
+      border-radius: 0.375rem;
+      border: 1px solid rgba(100, 116, 139, 0.35);
+      background: rgba(148, 163, 184, 0.14);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .card-enter {
+      animation: cardIn 180ms ease-out;
+    }
+    @keyframes cardIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 font-sans antialiased min-h-screen transition-colors duration-200">
+  <!-- App Shell -->
+  <div class="max-w-5xl mx-auto px-3 sm:px-6 pb-16">
+    <!-- Top Nav -->
+    <header class="sticky top-0 z-30 -mx-3 sm:-mx-6 px-3 sm:px-6 py-3 bg-slate-50/90 dark:bg-slate-950/90 backdrop-blur border-b border-slate-200/80 dark:border-slate-800">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+            <i data-lucide="zap" class="w-4 h-4"></i>
+          </div>
+          <div class="min-w-0">
+            <h1 class="text-sm sm:text-base font-semibold tracking-tight leading-tight truncate">ErrLog</h1>
+            <p class="hidden sm:block text-[11px] text-slate-500 dark:text-slate-400 leading-tight">SM-2 Mistake Revision</p>
+          </div>
+        </div>
+
+        <!-- Desktop Tabs -->
+        <nav class="hidden md:flex items-center gap-1 bg-slate-200/60 dark:bg-slate-900 p-1 rounded-xl border border-slate-200 dark:border-slate-800" aria-label="Primary">
+          <button data-tab="revise" class="nav-btn px-3 py-1.5 text-xs font-medium rounded-lg transition flex items-center gap-1.5">
+            <i data-lucide="layers" class="w-3.5 h-3.5"></i>
+            <span>Revise</span>
+            <span id="nav-due-badge" class="px-1.5 py-0.5 text-[10px] font-semibold rounded-full bg-indigo-600 text-white">0</span>
+          </button>
+          <button data-tab="add" class="nav-btn px-3 py-1.5 text-xs font-medium rounded-lg transition flex items-center gap-1.5">
+            <i data-lucide="plus-circle" class="w-3.5 h-3.5"></i>
+            <span>Quick Add</span>
+          </button>
+          <button data-tab="library" class="nav-btn px-3 py-1.5 text-xs font-medium rounded-lg transition flex items-center gap-1.5">
+            <i data-lucide="book-open" class="w-3.5 h-3.5"></i>
+            <span>Library</span>
+          </button>
+          <button data-tab="sync" class="nav-btn px-3 py-1.5 text-xs font-medium rounded-lg transition flex items-center gap-1.5">
+            <i data-lucide="arrow-up-down" class="w-3.5 h-3.5"></i>
+            <span>Import / Export</span>
+          </button>
+        </nav>
+
+        <div class="flex items-center gap-1.5">
+          <button id="theme-toggle" class="p-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 transition" title="Toggle theme" aria-label="Toggle theme">
+            <i data-lucide="moon" class="w-4 h-4 dark:hidden"></i>
+            <i data-lucide="sun" class="w-4 h-4 hidden dark:block"></i>
+          </button>
+          <button id="mobile-menu-btn" class="md:hidden p-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900" aria-label="Toggle menu">
+            <i data-lucide="menu" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Mobile Tabs Dropdown -->
+      <nav id="mobile-nav" class="hidden md:hidden mt-3 grid grid-cols-2 gap-1.5 pt-2 border-t border-slate-200 dark:border-slate-800">
+        <button data-tab="revise" class="nav-btn px-3 py-2 text-xs font-medium rounded-lg flex items-center justify-center gap-1.5 border border-slate-200 dark:border-slate-800">
+          <i data-lucide="layers" class="w-3.5 h-3.5"></i>
+          <span>Revise</span>
+          <span id="mobile-due-badge" class="px-1.5 py-0.5 text-[10px] font-semibold rounded-full bg-indigo-600 text-white">0</span>
+        </button>
+        <button data-tab="add" class="nav-btn px-3 py-2 text-xs font-medium rounded-lg flex items-center justify-center gap-1.5 border border-slate-200 dark:border-slate-800">
+          <i data-lucide="plus-circle" class="w-3.5 h-3.5"></i>
+          <span>Quick Add</span>
+        </button>
+        <button data-tab="library" class="nav-btn px-3 py-2 text-xs font-medium rounded-lg flex items-center justify-center gap-1.5 border border-slate-200 dark:border-slate-800">
+          <i data-lucide="book-open" class="w-3.5 h-3.5"></i>
+          <span>Library</span>
+        </button>
+        <button data-tab="sync" class="nav-btn px-3 py-2 text-xs font-medium rounded-lg flex items-center justify-center gap-1.5 border border-slate-200 dark:border-slate-800">
+          <i data-lucide="arrow-up-down" class="w-3.5 h-3.5"></i>
+          <span>Import / Export</span>
+        </button>
+      </nav>
+    </header>
+
+    <!-- Main Content -->
+    <main class="mt-5">
+      <!-- ==================== REVISE VIEW ==================== -->
+      <section id="view-revise" class="space-y-4">
+        <!-- Sample banner -->
+        <div id="sample-banner" class="hidden flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 text-xs text-amber-900 dark:text-amber-200">
+          <div class="flex items-center gap-2">
+            <i data-lucide="info" class="w-4 h-4 shrink-0"></i>
+            <span>Showing starter sample cards so you can test SM-2 revision immediately. Clear them anytime to start fresh.</span>
+          </div>
+          <button id="clear-samples-inline" class="shrink-0 px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-medium transition">Clear samples</button>
+        </div>
+
+        <!-- Filters -->
+        <div class="flex flex-wrap items-center gap-2 bg-white dark:bg-slate-900 p-3 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+          <div class="inline-flex rounded-lg p-0.5 bg-slate-100 dark:bg-slate-800">
+            <button id="mode-due" class="px-2.5 py-1 text-xs font-medium rounded-md transition">Due Only</button>
+            <button id="mode-all" class="px-2.5 py-1 text-xs font-medium rounded-md transition">All Cards</button>
+          </div>
+          <select id="rev-subject" class="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <option value="">All subjects</option>
+          </select>
+          <select id="rev-type" class="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <option value="">All mistake types</option>
+          </select>
+          <div class="ml-auto flex items-center gap-2">
+            <button id="btn-shuffle" class="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition flex items-center gap-1" title="Shuffle queue (S)">
+              <i data-lucide="shuffle" class="w-3.5 h-3.5"></i>
+              <span class="hidden sm:inline">Shuffle</span>
+            </button>
+            <span id="queue-counter" class="text-xs font-mono text-slate-500 dark:text-slate-400">0 / 0</span>
+          </div>
+        </div>
+
+        <!-- Progress bar -->
+        <div class="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+          <div id="session-progress" class="h-full bg-indigo-600 transition-all duration-300" style="width: 0%"></div>
+        </div>
+
+        <!-- Card Stage -->
+        <div id="card-stage" class="min-h-[340px]"></div>
+
+        <!-- Shortcut Legend -->
+        <div class="hidden sm:flex items-center justify-center flex-wrap gap-4 pt-1 text-[11px] text-slate-500 dark:text-slate-400">
+          <span class="flex items-center gap-1.5"><span class="kbd">Space</span> Reveal answer</span>
+          <span class="flex items-center gap-1.5"><span class="kbd">1</span> Again</span>
+          <span class="flex items-center gap-1.5"><span class="kbd">2</span> Hard</span>
+          <span class="flex items-center gap-1.5"><span class="kbd">3</span> Good</span>
+          <span class="flex items-center gap-1.5"><span class="kbd">4</span> Easy</span>
+          <span class="flex items-center gap-1.5"><span class="kbd">E</span> Edit card</span>
+          <span class="flex items-center gap-1.5"><span class="kbd">S</span> Shuffle</span>
+        </div>
+      </section>
+
+      <!-- ==================== QUICK ADD VIEW ==================== -->
+      <section id="view-add" class="hidden max-w-2xl mx-auto">
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-6 shadow-sm">
+          <div class="flex items-center justify-between gap-2 mb-4">
+            <div>
+              <h2 class="text-base font-semibold">Quick-Log a Mistake</h2>
+              <p class="text-xs text-slate-500 dark:text-slate-400">Capture the concept in your own words (~15 sec) instead of copying full question stems.</p>
+            </div>
+            <span class="hidden sm:inline-flex items-center gap-1 text-[11px] text-slate-400"><span class="kbd">⌘</span>+<span class="kbd">Enter</span> save</span>
+          </div>
+
+          <form id="add-form" class="space-y-4">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label for="add-subject" class="block text-xs font-medium mb-1">Subject</label>
+                <select id="add-subject" required class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"></select>
+              </div>
+              <div>
+                <label for="add-topic" class="block text-xs font-medium mb-1">Topic</label>
+                <input id="add-topic" type="text" placeholder="e.g. Renal Tubular Acidosis" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              </div>
+              <div>
+                <label for="add-ref" class="block text-xs font-medium mb-1">Source Ref <span class="text-slate-400 font-normal">(optional)</span></label>
+                <input id="add-ref" type="text" placeholder="e.g. GT-4 · Q14" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              </div>
+            </div>
+
+            <div>
+              <span class="block text-xs font-medium mb-1.5">Mistake Type</span>
+              <div id="add-type-pills" class="flex flex-wrap gap-1.5"></div>
+            </div>
+
+            <div>
+              <label for="add-prompt" class="block text-xs font-medium mb-1">Recall Cue / Prompt <span class="text-rose-500">*</span></label>
+              <textarea id="add-prompt" rows="2" required placeholder="What should trigger this concept? (e.g. Which RTA presents with urine pH > 5.5 + nephrocalcinosis?)" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+            </div>
+
+            <div>
+              <label for="add-trigger" class="block text-xs font-medium mb-1">One-Line Trigger / Answer <span class="text-rose-500">*</span></label>
+              <textarea id="add-trigger" rows="2" required placeholder="The exact deciding fact in your own words." class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+            </div>
+
+            <div>
+              <label for="add-trap" class="block text-xs font-medium mb-1">Trap / Confuser <span class="text-slate-400 font-normal">(optional)</span></label>
+              <textarea id="add-trap" rows="2" placeholder="Why did the wrong option tempt you, and what differentiates it?" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 pt-1">
+              <button type="submit" data-after="stay" class="px-4 py-2 text-sm font-medium rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white transition flex items-center gap-1.5 shadow-sm">
+                <i data-lucide="plus" class="w-4 h-4"></i>
+                Save &amp; Add Another
+              </button>
+              <button type="button" id="btn-save-revise" class="px-4 py-2 text-sm font-medium rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+                Save &amp; Revise Now
+              </button>
+              <button type="reset" class="ml-auto px-3 py-2 text-xs text-slate-500 hover:text-slate-700 dark:hover:text-slate-300">
+                Clear fields
+              </button>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <!-- ==================== LIBRARY VIEW ==================== -->
+      <section id="view-library" class="hidden space-y-4">
+        <!-- Stats Row -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-3.5 shadow-sm">
+            <p class="text-[11px] font-medium text-slate-500 dark:text-slate-400">Total Cards</p>
+            <p id="stat-total" class="text-2xl font-bold mt-0.5 tabular-nums">0</p>
+          </div>
+          <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-3.5 shadow-sm">
+            <p class="text-[11px] font-medium text-slate-500 dark:text-slate-400">Due Now</p>
+            <p id="stat-due" class="text-2xl font-bold mt-0.5 text-indigo-600 dark:text-indigo-400 tabular-nums">0</p>
+          </div>
+          <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-3.5 shadow-sm">
+            <p class="text-[11px] font-medium text-slate-500 dark:text-slate-400">Mastered (≥7d)</p>
+            <p id="stat-mastered" class="text-2xl font-bold mt-0.5 text-emerald-600 dark:text-emerald-400 tabular-nums">0</p>
+          </div>
+          <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-3.5 shadow-sm">
+            <p class="text-[11px] font-medium text-slate-500 dark:text-slate-400">Total Reviews</p>
+            <p id="stat-reviews" class="text-2xl font-bold mt-0.5 tabular-nums">0</p>
+          </div>
+        </div>
+
+        <!-- Breakdown Chart -->
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
+          <div class="flex items-center justify-between gap-2 mb-3">
+            <h3 class="text-sm font-semibold">Mistake Breakdown</h3>
+            <div class="inline-flex rounded-lg p-0.5 bg-slate-100 dark:bg-slate-800">
+              <button id="chart-by-type" class="px-2.5 py-1 text-xs font-medium rounded-md transition">By Type</button>
+              <button id="chart-by-subject" class="px-2.5 py-1 text-xs font-medium rounded-md transition">By Subject</button>
+            </div>
+          </div>
+          <div class="relative h-56 w-full">
+            <canvas id="breakdown-chart"></canvas>
+          </div>
+        </div>
+
+        <!-- Search & Filter -->
+        <div class="flex flex-wrap items-center gap-2 bg-white dark:bg-slate-900 p-3 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+          <div class="relative flex-1 min-w-[180px]">
+            <i data-lucide="search" class="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"></i>
+            <input id="lib-search" type="text" placeholder="Search topic, cue, trigger, trap, ref..." class="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+          <select id="lib-subject" class="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
+            <option value="">All subjects</option>
+          </select>
+          <select id="lib-type" class="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
+            <option value="">All mistake types</option>
+          </select>
+          <span id="lib-count" class="text-xs text-slate-500 dark:text-slate-400 px-1">0 cards</span>
+        </div>
+
+        <!-- Card List -->
+        <div id="lib-list" class="space-y-2.5"></div>
+      </section>
+
+      <!-- ==================== IMPORT / EXPORT VIEW ==================== -->
+      <section id="view-sync" class="hidden space-y-4">
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <!-- Bulk CSV / TSV Import -->
+          <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 shadow-sm space-y-3">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <h2 class="text-sm font-semibold">Bulk Import CSV / TSV</h2>
+                <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Paste rows from Google Sheets / Excel or drop a file after a review session.</p>
+              </div>
+              <button id="btn-download-template" class="shrink-0 px-2.5 py-1 text-[11px] font-medium rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition">Template CSV</button>
+            </div>
+
+            <div class="text-[11px] text-slate-500 dark:text-slate-400 font-mono bg-slate-50 dark:bg-slate-800/70 px-2.5 py-2 rounded-lg border border-slate-200/80 dark:border-slate-700/70 overflow-x-auto">
+              subject,topic,ref,mistake_type,prompt,trigger,trap
+            </div>
+
+            <input id="csv-file-input" type="file" accept=".csv,.tsv,.txt" class="block w-full text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-medium file:bg-indigo-50 file:text-indigo-700 dark:file:bg-indigo-950 dark:file:text-indigo-300 hover:file:bg-indigo-100 cursor-pointer" />
+
+            <textarea id="csv-paste-input" rows="5" placeholder="Paste CSV or tab-separated rows here..." class="w-full px-3 py-2 text-xs font-mono rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+
+            <div class="flex items-center gap-2">
+              <button id="btn-preview-csv" class="px-3.5 py-2 text-xs font-medium rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white transition">Preview &amp; Import</button>
+              <button id="btn-clear-csv" class="px-3 py-2 text-xs text-slate-500 hover:text-slate-700 dark:hover:text-slate-300">Clear</button>
+            </div>
+
+            <div id="csv-preview-box" class="hidden pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2"></div>
+          </div>
+
+          <!-- JSON Backup & Sync -->
+          <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 shadow-sm flex flex-col justify-between gap-4">
+            <div class="space-y-3">
+              <div>
+                <h2 class="text-sm font-semibold">Backup &amp; Restore (JSON)</h2>
+                <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Export your entire deck including SM-2 intervals to sync across devices or commit to a private GitHub repo.</p>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <button id="btn-export-json" class="px-3.5 py-2 text-xs font-medium rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:opacity-90 transition flex items-center gap-1.5">
+                  <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                  Export JSON
+                </button>
+                <button id="btn-export-csv" class="px-3.5 py-2 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition flex items-center gap-1.5">
+                  <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i>
+                  Export CSV
+                </button>
+              </div>
+
+              <div class="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2">
+                <label class="block text-xs font-medium">Restore from JSON backup</label>
+                <input id="json-file-input" type="file" accept=".json" class="block w-full text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-medium file:bg-slate-100 file:text-slate-700 dark:file:bg-slate-800 dark:file:text-slate-300 cursor-pointer" />
+                <p class="text-[11px] text-slate-400">Importing JSON asks whether to merge or replace existing cards.</p>
+              </div>
+            </div>
+
+            <div class="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-2">
+              <button id="btn-clear-samples" class="px-3 py-1.5 text-xs font-medium rounded-lg border border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/50 transition">Remove sample cards</button>
+              <button id="btn-reset-all" class="px-3 py-1.5 text-xs font-medium rounded-lg border border-rose-300 dark:border-rose-800 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition">Delete all cards</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Deploy Guide -->
+        <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 shadow-sm">
+          <h3 class="text-sm font-semibold mb-2">Deploy to GitHub Pages (Zero Build Step)</h3>
+          <ol class="text-xs text-slate-600 dark:text-slate-300 space-y-1.5 list-decimal list-inside leading-relaxed">
+            <li>Save this HTML file into a new GitHub repository as <code class="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono">index.html</code>.</li>
+            <li>For public hosting: open <strong>Settings → Pages → Deploy from branch</strong> (<code class="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono">main</code> / root). For a <strong>private</strong> repo, connect it to Vercel, Netlify, or Cloudflare Pages instead.</li>
+            <li>All cards stay locally in your browser via <code class="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono">localStorage</code>; export JSON weekly to back up your SM-2 schedule.</li>
+          </ol>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Edit Modal -->
+  <div id="edit-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs">
+    <div class="w-full max-w-lg bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xl p-5 space-y-3 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <h3 class="text-sm font-semibold">Edit Mistake Card</h3>
+        <button id="edit-close" class="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Close"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <form id="edit-form" class="space-y-3">
+        <input type="hidden" id="edit-id" />
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div>
+            <label for="edit-subject" class="block text-xs font-medium mb-1">Subject</label>
+            <select id="edit-subject" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"></select>
+          </div>
+          <div>
+            <label for="edit-type" class="block text-xs font-medium mb-1">Mistake Type</label>
+            <select id="edit-type" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"></select>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div>
+            <label for="edit-topic" class="block text-xs font-medium mb-1">Topic</label>
+            <input id="edit-topic" type="text" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
+          </div>
+          <div>
+            <label for="edit-ref" class="block text-xs font-medium mb-1">Source Ref</label>
+            <input id="edit-ref" type="text" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
+          </div>
+        </div>
+        <div>
+          <label for="edit-prompt" class="block text-xs font-medium mb-1">Recall Cue / Prompt</label>
+          <textarea id="edit-prompt" rows="2" required class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"></textarea>
+        </div>
+        <div>
+          <label for="edit-trigger" class="block text-xs font-medium mb-1">One-Line Trigger / Answer</label>
+          <textarea id="edit-trigger" rows="2" required class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"></textarea>
+        </div>
+        <div>
+          <label for="edit-trap" class="block text-xs font-medium mb-1">Trap / Confuser</label>
+          <textarea id="edit-trap" rows="2" class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"></textarea>
+        </div>
+        <div class="flex items-center justify-end gap-2 pt-1">
+          <button type="button" id="edit-cancel" class="px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800">Cancel</button>
+          <button type="submit" class="px-3.5 py-1.5 text-xs font-medium rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white">Save changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Confirmation Modal -->
+  <div id="confirm-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs">
+    <div class="w-full max-w-sm bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xl p-5 space-y-3">
+      <h3 id="confirm-title" class="text-sm font-semibold">Confirm</h3>
+      <p id="confirm-message" class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed"></p>
+      <div id="confirm-actions" class="flex items-center justify-end gap-2 pt-2"></div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="pointer-events-none fixed bottom-4 right-4 z-50 opacity-0 translate-y-2 transition-all duration-200">
+    <div id="toast-inner" class="px-3.5 py-2 rounded-xl text-xs font-medium shadow-lg bg-slate-900 text-white dark:bg-white dark:text-slate-900"></div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const STORAGE_KEY = 'errlog_cards_v1';
+      const STATS_KEY = 'errlog_stats_v1';
+      const THEME_KEY = 'errlog_theme_v1';
+      const LAST_SUBJECT_KEY = 'errlog_last_subject_v1';
+
+      const SUBJECTS = [
+        'Anatomy', 'Physiology', 'Biochemistry', 'Pathology', 'Pharmacology',
+        'Microbiology', 'Forensic Medicine', 'PSM', 'Medicine', 'Surgery',
+        'OBG', 'Pediatrics', 'Orthopedics', 'Ophthalmology', 'ENT',
+        'Psychiatry', 'Dermatology', 'Anesthesia', 'Radiology'
+      ];
+
+      const MISTAKE_TYPES = [
+        'Concept gap',
+        'Recall lapse',
+        'Silly misread',
+        'Option trap',
+        'Drug/Value mix-up'
+      ];
+
+      const TYPE_BADGE_CLASSES = {
+        'Concept gap': 'bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300',
+        'Recall lapse': 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300',
+        'Silly misread': 'bg-sky-100 text-sky-700 dark:bg-sky-950/70 dark:text-sky-300',
+        'Option trap': 'bg-violet-100 text-violet-700 dark:bg-violet-950/70 dark:text-violet-300',
+        'Drug/Value mix-up': 'bg-teal-100 text-teal-700 dark:bg-teal-950/70 dark:text-teal-300'
+      };
+
+      const CHART_COLORS = ['#e11d48', '#d97706', '#0284c7', '#7c3aed', '#0d9488', '#4f46e5', '#16a34a', '#ea580c'];
+
+      function now() { return Date.now(); }
+      function dayMs(d) { return d * 24 * 60 * 60 * 1000; }
+      function uid() { return 'c_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36); }
+
+      function escapeHtml(str) {
+        return String(str == null ? '' : str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function safeGet(key, fallback) {
+        try {
+          const raw = localStorage.getItem(key);
+          return raw ? JSON.parse(raw) : fallback;
+        } catch (e) {
+          return fallback;
+        }
+      }
+      function safeSet(key, value) {
+        try {
+          localStorage.setItem(key, JSON.stringify(value));
+        } catch (e) { /* storage unavailable */ }
+      }
+
+      function createSampleCards() {
+        const t = now();
+        return [
+          {
+            id: 'sample_1',
+            subject: 'Medicine',
+            topic: 'Renal Tubular Acidosis',
+            ref: 'Sample · Renal',
+            mistakeType: 'Option trap',
+            prompt: 'Which RTA keeps urine pH > 5.5 during acidemia and causes nephrocalcinosis?',
+            trigger: 'Type 1 (Distal) RTA — impaired H+ secretion in collecting duct; hypokalemia + stones.',
+            trap: 'Type 2 (Proximal) RTA also has hypokalemia, but once plasma HCO3 falls below threshold, urine pH drops < 5.5.',
+            interval: 0, reps: 0, ease: 2.5, due: t - 60000, lapses: 0, lastReviewed: null, isSample: true
+          },
+          {
+            id: 'sample_2',
+            subject: 'Pharmacology',
+            topic: 'Antidotes',
+            ref: 'Sample · Tox',
+            mistakeType: 'Drug/Value mix-up',
+            prompt: 'First-line antidote for methemoglobinemia and its key contraindication?',
+            trigger: 'Methylene blue (1% IV); avoid in G6PD deficiency (triggers hemolysis).',
+            trap: 'If G6PD deficient, use high-dose Vitamin C (ascorbic acid) instead — do not pick methylene blue.',
+            interval: 0, reps: 0, ease: 2.5, due: t - 50000, lapses: 0, lastReviewed: null, isSample: true
+          },
+          {
+            id: 'sample_3',
+            subject: 'Pathology',
+            topic: 'Oncogenes',
+            ref: 'Sample · Neoplasia',
+            mistakeType: 'Recall lapse',
+            prompt: 'Translocation t(11;14) is characteristic of which B-cell lymphoma, and which protein rises?',
+            trigger: 'Mantle cell lymphoma → Cyclin D1 overexpression (IgH enhancer on chr 14).',
+            trap: 'Confused with follicular lymphoma t(14;18) → BCL-2, and Burkitt t(8;14) → c-MYC.',
+            interval: 0, reps: 0, ease: 2.5, due: t - 40000, lapses: 0, lastReviewed: null, isSample: true
+          },
+          {
+            id: 'sample_4',
+            subject: 'PSM',
+            topic: 'Biostatistics',
+            ref: 'Sample · Screening',
+            mistakeType: 'Concept gap',
+            prompt: 'If disease prevalence drops sharply, what happens to PPV vs. sensitivity of a test?',
+            trigger: 'PPV falls sharply (more false positives dominate); sensitivity & specificity stay intrinsic/unchanged.',
+            trap: 'Treated PPV as fixed. Remember: NPV rises when prevalence falls.',
+            interval: 0, reps: 0, ease: 2.5, due: t - 30000, lapses: 0, lastReviewed: null, isSample: true
+          },
+          {
+            id: 'sample_5',
+            subject: 'Surgery',
+            topic: 'Abdominal Wall',
+            ref: 'Sample · Hernia',
+            mistakeType: 'Silly misread',
+            prompt: 'Direct vs. indirect inguinal hernia: which runs medial to inferior epigastric vessels?',
+            trigger: 'Direct hernia = medial (through Hesselbach triangle); indirect = lateral (through deep ring).',
+            trap: 'Misread "EXCEPT" / "medial vs lateral" while rushing. Always pause 2 sec to anchor landmarks.',
+            interval: 0, reps: 0, ease: 2.5, due: t - 20000, lapses: 0, lastReviewed: null, isSample: true
+          }
+        ];
+      }
+
+      // App state
+      let cards = safeGet(STORAGE_KEY, null);
+      if (!Array.isArray(cards)) {
+        cards = createSampleCards();
+        safeSet(STORAGE_KEY, cards);
+      }
+      let stats = safeGet(STATS_KEY, { totalReviews: 0 });
+      let currentTab = 'revise';
+      let revMode = 'due'; // 'due' | 'all'
+      let sessionQueue = [];
+      let sessionTotal = 0;
+      let sessionDone = 0;
+      let answerRevealed = false;
+      let chartMode = 'type'; // 'type' | 'subject'
+      let breakdownChart = null;
+      let selectedAddType = MISTAKE_TYPES[0];
+      let pendingCsvRows = [];
+
+      // DOM helpers
+      const $ = (id) => document.getElementById(id);
+
+      function showToast(msg, isError) {
+        const toast = $('toast');
+        const inner = $('toast-inner');
+        inner.textContent = msg;
+        inner.className = 'px-3.5 py-2 rounded-xl text-xs font-medium shadow-lg ' + (
+          isError
+            ? 'bg-rose-600 text-white'
+            : 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+        );
+        toast.classList.remove('opacity-0', 'translate-y-2');
+        clearTimeout(showToast._t);
+        showToast._t = setTimeout(() => {
+          toast.classList.add('opacity-0', 'translate-y-2');
+        }, 2400);
+      }
+
+      function openConfirm({ title, message, buttons }) {
+        $('confirm-title').textContent = title;
+        $('confirm-message').textContent = message;
+        const container = $('confirm-actions');
+        container.innerHTML = '';
+        buttons.forEach((b) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.textContent = b.label;
+          btn.className = b.className || 'px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800';
+          btn.addEventListener('click', () => {
+            $('confirm-modal').classList.add('hidden');
+            if (b.onClick) b.onClick();
+          });
+          container.appendChild(btn);
+        });
+        $('confirm-modal').classList.remove('hidden');
+      }
+
+      // Theme
+      function applyTheme(dark) {
+        document.documentElement.classList.toggle('dark', dark);
+        safeSet(THEME_KEY, dark ? 'dark' : 'light');
+        if (currentTab === 'library') renderChart();
+      }
+      const savedTheme = safeGet(THEME_KEY, null);
+      if (savedTheme === 'dark' || (!savedTheme && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+        document.documentElement.classList.add('dark');
+      }
+
+      // SM-2 Scheduler
+      function computeNextSM2(card, rating) {
+        // rating: 1=Again, 2=Hard, 3=Good, 4=Easy
+        let reps = card.reps || 0;
+        let interval = card.interval || 0;
+        let ease = card.ease || 2.5;
+        let lapses = card.lapses || 0;
+        let dueOffsetMs = 0;
+
+        if (rating === 1) {
+          reps = 0;
+          interval = 0;
+          lapses += 1;
+          ease = Math.max(1.3, +(ease - 0.2).toFixed(2));
+          dueOffsetMs = 10 * 60 * 1000; // 10 min retry
+        } else if (rating === 2) {
+          ease = Math.max(1.3, +(ease - 0.15).toFixed(2));
+          if (reps === 0) interval = 1;
+          else interval = Math.max(1, Math.round(interval * 1.2));
+          reps += 1;
+          dueOffsetMs = dayMs(interval);
+        } else if (rating === 3) {
+          if (reps === 0) interval = 1;
+          else if (reps === 1) interval = 3;
+          else interval = Math.max(2, Math.round(interval * ease));
+          reps += 1;
+          dueOffsetMs = dayMs(interval);
+        } else {
+          ease = +(ease + 0.15).toFixed(2);
+          if (reps === 0) interval = 4;
+          else if (reps === 1) interval = 7;
+          else interval = Math.max(4, Math.round(interval * ease * 1.3));
+          reps += 1;
+          dueOffsetMs = dayMs(interval);
+        }
+
+        return {
+          reps, interval, ease, lapses,
+          due: now() + dueOffsetMs,
+          label: rating === 1 ? '10m' : interval + 'd'
+        };
+      }
+
+      function persist() {
+        safeSet(STORAGE_KEY, cards);
+        safeSet(STATS_KEY, stats);
+        updateBadges();
+      }
+
+      function getDueCount() {
+        const t = now();
+        return cards.filter(c => (c.due || 0) <= t).length;
+      }
+
+      function updateBadges() {
+        const due = getDueCount();
+        $('nav-due-badge').textContent = String(due);
+        $('mobile-due-badge').textContent = String(due);
+        const hasSamples = cards.some(c => c.isSample);
+        $('sample-banner').classList.toggle('hidden', !hasSamples);
+        $('sample-banner').classList.toggle('flex', hasSamples);
+      }
+
+      // Populate selects
+      function fillSelect(el, items, includeAll, allLabel) {
+        const prev = el.value;
+        el.innerHTML = includeAll ? `<option value="">${escapeHtml(allLabel)}</option>` : '';
+        items.forEach(item => {
+          const opt = document.createElement('option');
+          opt.value = item;
+          opt.textContent = item;
+          el.appendChild(opt);
+        });
+        if (prev && Array.from(el.options).some(o => o.value === prev)) el.value = prev;
+      }
+
+      function initSelectors() {
+        fillSelect($('rev-subject'), SUBJECTS, true, 'All subjects');
+        fillSelect($('rev-type'), MISTAKE_TYPES, true, 'All mistake types');
+        fillSelect($('add-subject'), SUBJECTS, false);
+        fillSelect($('lib-subject'), SUBJECTS, true, 'All subjects');
+        fillSelect($('lib-type'), MISTAKE_TYPES, true, 'All mistake types');
+        fillSelect($('edit-subject'), SUBJECTS, false);
+        fillSelect($('edit-type'), MISTAKE_TYPES, false);
+
+        const lastSub = safeGet(LAST_SUBJECT_KEY, 'Medicine');
+        if (SUBJECTS.includes(lastSub)) $('add-subject').value = lastSub;
+
+        const pills = $('add-type-pills');
+        pills.innerHTML = '';
+        MISTAKE_TYPES.forEach(t => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.dataset.type = t;
+          btn.textContent = t;
+          btn.addEventListener('click', () => {
+            selectedAddType = t;
+            renderAddTypePills();
+          });
+          pills.appendChild(btn);
+        });
+        renderAddTypePills();
+      }
+
+      function renderAddTypePills() {
+        document.querySelectorAll('#add-type-pills button').forEach(btn => {
+          const active = btn.dataset.type === selectedAddType;
+          btn.className = 'px-2.5 py-1 text-xs font-medium rounded-lg border transition ' + (
+            active
+              ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+              : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-indigo-400'
+          );
+        });
+      }
+
+      // Tabs
+      function switchTab(tab) {
+        currentTab = tab;
+        ['revise', 'add', 'library', 'sync'].forEach(t => {
+          $('view-' + t).classList.toggle('hidden', t !== tab);
+        });
+        document.querySelectorAll('.nav-btn').forEach(btn => {
+          const active = btn.dataset.tab === tab;
+          btn.classList.toggle('bg-white', active);
+          btn.classList.toggle('dark:bg-slate-800', active);
+          btn.classList.toggle('text-indigo-600', active);
+          btn.classList.toggle('dark:text-indigo-400', active);
+          btn.classList.toggle('shadow-xs', active);
+          btn.classList.toggle('text-slate-600', !active);
+          btn.classList.toggle('dark:text-slate-400', !active);
+        });
+        $('mobile-nav').classList.add('hidden');
+        if (tab === 'revise') {
+          rebuildQueue();
+        } else if (tab === 'library') {
+          renderLibrary();
+        } else if (tab === 'add') {
+          setTimeout(() => $('add-prompt').focus(), 40);
+        }
+        if (window.lucide) lucide.createIcons();
+      }
+
+      // Revise Queue
+      function rebuildQueue() {
+        const sub = $('rev-subject').value;
+        const type = $('rev-type').value;
+        const t = now();
+        const filtered = cards.filter(c => {
+          if (revMode === 'due' && (c.due || 0) > t) return false;
+          if (sub && c.subject !== sub) return false;
+          if (type && c.mistakeType !== type) return false;
+          return true;
+        });
+        filtered.sort((a, b) => (a.due || 0) - (b.due || 0));
+        sessionQueue = filtered.map(c => c.id);
+        sessionTotal = sessionQueue.length;
+        sessionDone = 0;
+        answerRevealed = false;
+        updateRevModeButtons();
+        renderCardStage();
+      }
+
+      function updateRevModeButtons() {
+        const activeCls = 'px-2.5 py-1 text-xs font-medium rounded-md transition bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-xs';
+        const idleCls = 'px-2.5 py-1 text-xs font-medium rounded-md transition text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white';
+        $('mode-due').className = revMode === 'due' ? activeCls : idleCls;
+        $('mode-all').className = revMode === 'all' ? activeCls : idleCls;
+      }
+
+      function shuffleQueue() {
+        for (let i = sessionQueue.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          const tmp = sessionQueue[i];
+          sessionQueue[i] = sessionQueue[j];
+          sessionQueue[j] = tmp;
+        }
+        answerRevealed = false;
+        renderCardStage();
+        showToast('Queue shuffled');
+      }
+
+      function getCurrentCard() {
+        while (sessionQueue.length > 0) {
+          const card = cards.find(c => c.id === sessionQueue[0]);
+          if (card) return card;
+          sessionQueue.shift();
+        }
+        return null;
+      }
+
+      function renderCardStage() {
+        const stage = $('card-stage');
+        const totalForBar = Math.max(sessionTotal, 1);
+        const pct = sessionTotal === 0 ? 0 : Math.min(100, Math.round((sessionDone / totalForBar) * 100));
+        $('session-progress').style.width = pct + '%';
+        $('queue-counter').textContent = `${sessionDone} / ${sessionTotal}`;
+
+        const card = getCurrentCard();
+        if (!card) {
+          const dueCount = getDueCount();
+          stage.innerHTML = `
+            <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-8 sm:p-12 text-center shadow-sm card-enter">
+              <div class="w-12 h-12 rounded-2xl bg-emerald-100 dark:bg-emerald-950/70 text-emerald-600 dark:text-emerald-400 mx-auto flex items-center justify-center mb-3">
+                <i data-lucide="check-circle-2" class="w-6 h-6"></i>
+              </div>
+              <h2 class="text-base sm:text-lg font-semibold">${cards.length === 0 ? 'Your deck is empty' : 'All caught up for this filter'}</h2>
+              <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-md mx-auto">
+                ${cards.length === 0
+                  ? 'Add your first mistake takeaway or bulk-import a CSV from your review sheet.'
+                  : (revMode === 'due' && cards.length > 0
+                    ? `No cards are due right now (${dueCount} total due across all filters). Switch to All Cards to drill ahead.`
+                    : 'Try clearing the subject or mistake-type filters to review more cards.')}
+              </p>
+              <div class="flex flex-wrap items-center justify-center gap-2 mt-5">
+                ${cards.length > 0 ? '<button id="empty-review-all" class="px-4 py-2 text-xs font-medium rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white transition">Drill All Cards</button>' : ''}
+                <button id="empty-add-card" class="px-4 py-2 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition">Quick Add Mistake</button>
+              </div>
+            </div>
+          `;
+          const btnAll = $('empty-review-all');
+          if (btnAll) btnAll.addEventListener('click', () => {
+            revMode = 'all';
+            $('rev-subject').value = '';
+            $('rev-type').value = '';
+            rebuildQueue();
+          });
+          $('empty-add-card').addEventListener('click', () => switchTab('add'));
+          if (window.lucide) lucide.createIcons();
+          return;
+        }
+
+        const badgeCls = TYPE_BADGE_CLASSES[card.mistakeType] || 'bg-slate-100 text-slate-700';
+        const r1 = computeNextSM2(card, 1).label;
+        const r2 = computeNextSM2(card, 2).label;
+        const r3 = computeNextSM2(card, 3).label;
+        const r4 = computeNextSM2(card, 4).label;
+
+        stage.innerHTML = `
+          <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden card-enter">
+            <!-- Card meta header -->
+            <div class="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-6 py-3 border-b border-slate-100 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-900">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="px-2 py-0.5 text-[11px] font-semibold rounded-md bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-200">${escapeHtml(card.subject)}</span>
+                <span class="px-2 py-0.5 text-[11px] font-medium rounded-md ${badgeCls}">${escapeHtml(card.mistakeType)}</span>
+                ${card.topic ? `<span class="text-[11px] text-slate-500 dark:text-slate-400">· ${escapeHtml(card.topic)}</span>` : ''}
+                ${card.ref ? `<span class="text-[11px] font-mono text-slate-400">(${escapeHtml(card.ref)})</span>` : ''}
+                ${card.isSample ? `<span class="px-1.5 py-0.5 text-[10px] font-semibold rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">Sample</span>` : ''}
+              </div>
+              <div class="flex items-center gap-2 text-[11px] text-slate-400">
+                <span class="font-mono">int ${card.interval || 0}d · ease ${(card.ease || 2.5).toFixed(2)}</span>
+                <button id="card-edit-btn" class="p-1.5 rounded-lg hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400" title="Edit card (E)">
+                  <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>
+
+            <!-- Prompt -->
+            <div class="px-5 sm:px-8 py-8 sm:py-10">
+              <p class="text-[11px] uppercase tracking-wider font-semibold text-indigo-600 dark:text-indigo-400 mb-2">Recall Cue</p>
+              <p class="text-lg sm:text-xl font-semibold leading-snug tracking-tight text-slate-900 dark:text-slate-100 whitespace-pre-line">${escapeHtml(card.prompt)}</p>
+
+              ${answerRevealed ? `
+                <div class="mt-6 pt-6 border-t border-dashed border-slate-200 dark:border-slate-800 space-y-3">
+                  <div class="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/35 border border-emerald-200/80 dark:border-emerald-800/60">
+                    <p class="text-[11px] uppercase tracking-wider font-semibold text-emerald-700 dark:text-emerald-400 mb-1">One-Line Trigger</p>
+                    <p class="text-sm sm:text-[15px] font-medium text-emerald-950 dark:text-emerald-100 leading-relaxed whitespace-pre-line">${escapeHtml(card.trigger)}</p>
+                  </div>
+                  ${card.trap ? `
+                    <div class="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60">
+                      <p class="text-[11px] uppercase tracking-wider font-semibold text-amber-700 dark:text-amber-400 mb-1">Trap / Confuser</p>
+                      <p class="text-xs sm:text-sm text-amber-950 dark:text-amber-100 leading-relaxed whitespace-pre-line">${escapeHtml(card.trap)}</p>
+                    </div>
+                  ` : ''}
+                </div>
+              ` : ''}
+            </div>
+
+            <!-- Action footer -->
+            <div class="px-4 sm:px-6 py-4 bg-slate-50/70 dark:bg-slate-900/60 border-t border-slate-100 dark:border-slate-800">
+              ${!answerRevealed ? `
+                <button id="btn-reveal" class="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold transition flex items-center justify-center gap-2 shadow-sm">
+                  <span>Show Trigger &amp; Trap</span>
+                  <span class="kbd text-white border-white/40 bg-white/15">Space</span>
+                </button>
+              ` : `
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <button data-rate="1" class="rate-btn py-2.5 px-2 rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/50 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 transition text-center">
+                    <div class="text-xs font-semibold flex items-center justify-center gap-1"><span class="kbd">1</span> Again</div>
+                    <div class="text-[10px] opacity-80 mt-0.5">${r1}</div>
+                  </button>
+                  <button data-rate="2" class="rate-btn py-2.5 px-2 rounded-xl border border-amber-200 dark:border-amber-900 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/50 dark:hover:bg-amber-900/60 text-amber-800 dark:text-amber-300 transition text-center">
+                    <div class="text-xs font-semibold flex items-center justify-center gap-1"><span class="kbd">2</span> Hard</div>
+                    <div class="text-[10px] opacity-80 mt-0.5">${r2}</div>
+                  </button>
+                  <button data-rate="3" class="rate-btn py-2.5 px-2 rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 transition text-center">
+                    <div class="text-xs font-semibold flex items-center justify-center gap-1"><span class="kbd">3</span> Good</div>
+                    <div class="text-[10px] opacity-80 mt-0.5">${r3}</div>
+                  </button>
+                  <button data-rate="4" class="rate-btn py-2.5 px-2 rounded-xl border border-sky-200 dark:border-sky-900 bg-sky-50 hover:bg-sky-100 dark:bg-sky-950/50 dark:hover:bg-sky-900/60 text-sky-700 dark:text-sky-300 transition text-center">
+                    <div class="text-xs font-semibold flex items-center justify-center gap-1"><span class="kbd">4</span> Easy</div>
+                    <div class="text-[10px] opacity-80 mt-0.5">${r4}</div>
+                  </button>
+                </div>
+              `}
+            </div>
+          </div>
+        `;
+
+        $('card-edit-btn').addEventListener('click', () => openEditModal(card.id));
+        const revBtn = $('btn-reveal');
+        if (revBtn) revBtn.addEventListener('click', revealAnswer);
+        document.querySelectorAll('.rate-btn').forEach(btn => {
+          btn.addEventListener('click', () => rateCurrentCard(Number(btn.dataset.rate)));
+        });
+        if (window.lucide) lucide.createIcons();
+      }
+
+      function revealAnswer() {
+        if (!getCurrentCard() || answerRevealed) return;
+        answerRevealed = true;
+        renderCardStage();
+      }
+
+      function rateCurrentCard(rating) {
+        const card = getCurrentCard();
+        if (!card || !answerRevealed) return;
+        const next = computeNextSM2(card, rating);
+        card.reps = next.reps;
+        card.interval = next.interval;
+        card.ease = next.ease;
+        card.lapses = next.lapses;
+        card.due = next.due;
+        card.lastReviewed = now();
+        stats.totalReviews = (stats.totalReviews || 0) + 1;
+        persist();
+
+        sessionQueue.shift();
+        if (rating === 1) {
+          // Re-queue slightly later in the same session so the user actually re-tests it
+          const insertAt = Math.min(2, sessionQueue.length);
+          sessionQueue.splice(insertAt, 0, card.id);
+          showToast('Queued again in 10m / later this session');
+        } else {
+          sessionDone += 1;
+        }
+        answerRevealed = false;
+        renderCardStage();
+      }
+
+      // Add Form
+      function handleAddSave(goRevise) {
+        const subject = $('add-subject').value;
+        const topic = $('add-topic').value.trim();
+        const ref = $('add-ref').value.trim();
+        const prompt = $('add-prompt').value.trim();
+        const trigger = $('add-trigger').value.trim();
+        const trap = $('add-trap').value.trim();
+
+        if (!prompt || !trigger) {
+          showToast('Fill both Recall Cue and One-Line Trigger.', true);
+          return;
+        }
+
+        const newCard = {
+          id: uid(),
+          subject,
+          topic,
+          ref,
+          mistakeType: selectedAddType,
+          prompt,
+          trigger,
+          trap,
+          interval: 0,
+          reps: 0,
+          ease: 2.5,
+          due: now() - 1000,
+          lapses: 0,
+          lastReviewed: null,
+          isSample: false
+        };
+        cards.unshift(newCard);
+        safeSet(LAST_SUBJECT_KEY, subject);
+        persist();
+
+        $('add-prompt').value = '';
+        $('add-trigger').value = '';
+        $('add-trap').value = '';
+        showToast(`Saved to ${subject} (${selectedAddType})`);
+
+        if (goRevise) {
+          switchTab('revise');
+        } else {
+          $('add-prompt').focus();
+        }
+      }
+
+      // Library & Chart
+      function renderLibrary() {
+        const t = now();
+        $('stat-total').textContent = String(cards.length);
+        $('stat-due').textContent = String(cards.filter(c => (c.due || 0) <= t).length);
+        $('stat-mastered').textContent = String(cards.filter(c => (c.interval || 0) >= 7).length);
+        $('stat-reviews').textContent = String(stats.totalReviews || 0);
+
+        const q = $('lib-search').value.trim().toLowerCase();
+        const sub = $('lib-subject').value;
+        const type = $('lib-type').value;
+
+        const filtered = cards.filter(c => {
+          if (sub && c.subject !== sub) return false;
+          if (type && c.mistakeType !== type) return false;
+          if (q) {
+            const hay = `${c.subject} ${c.topic} ${c.ref} ${c.mistakeType} ${c.prompt} ${c.trigger} ${c.trap}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        });
+
+        $('lib-count').textContent = `${filtered.length} card${filtered.length === 1 ? '' : 's'}`;
+        const list = $('lib-list');
+
+        if (filtered.length === 0) {
+          list.innerHTML = `<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-8 text-center text-xs text-slate-500">No matching cards found.</div>`;
+        } else {
+          list.innerHTML = filtered.map(c => {
+            const isDue = (c.due || 0) <= t;
+            const dueLabel = isDue ? 'Due now' : `In ${Math.max(1, Math.ceil((c.due - t) / dayMs(1)))}d`;
+            const badgeCls = TYPE_BADGE_CLASSES[c.mistakeType] || 'bg-slate-100 text-slate-700';
+            return `
+              <div class="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 shadow-sm">
+                <div class="flex flex-wrap items-start justify-between gap-2">
+                  <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+                    <span class="px-2 py-0.5 text-[10px] font-semibold rounded bg-slate-200/80 dark:bg-slate-800">${escapeHtml(c.subject)}</span>
+                    <span class="px-2 py-0.5 text-[10px] font-medium rounded ${badgeCls}">${escapeHtml(c.mistakeType)}</span>
+                    ${c.topic ? `<span class="text-[11px] font-medium text-slate-600 dark:text-slate-300">${escapeHtml(c.topic)}</span>` : ''}
+                    ${c.ref ? `<span class="text-[10px] font-mono text-slate-400">${escapeHtml(c.ref)}</span>` : ''}
+                    ${c.isSample ? `<span class="px-1.5 py-0.5 text-[10px] rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">Sample</span>` : ''}
+                  </div>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    <span class="text-[10px] font-mono px-1.5 py-0.5 rounded ${isDue ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300' : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'}">${dueLabel}</span>
+                    <button data-action="reset-due" data-id="${escapeHtml(c.id)}" class="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-indigo-600" title="Mark due now"><i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i></button>
+                    <button data-action="edit" data-id="${escapeHtml(c.id)}" class="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-700 dark:hover:text-white" title="Edit"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
+                    <button data-action="delete" data-id="${escapeHtml(c.id)}" class="p-1 rounded hover:bg-rose-50 dark:hover:bg-rose-950/50 text-slate-400 hover:text-rose-600" title="Delete"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                  </div>
+                </div>
+                <p class="text-xs sm:text-sm font-medium mt-2 text-slate-900 dark:text-slate-100">${escapeHtml(c.prompt)}</p>
+                <p class="text-xs text-emerald-700 dark:text-emerald-400 mt-1">→ ${escapeHtml(c.trigger)}</p>
+                ${c.trap ? `<p class="text-[11px] text-amber-700 dark:text-amber-300/90 mt-1">Trap: ${escapeHtml(c.trap)}</p>` : ''}
+              </div>
+            `;
+          }).join('');
+
+          list.querySelectorAll('button[data-action]').forEach(btn => {
+            btn.addEventListener('click', () => {
+              const id = btn.dataset.id;
+              const action = btn.dataset.action;
+              if (action === 'edit') openEditModal(id);
+              else if (action === 'reset-due') {
+                const c = cards.find(x => x.id === id);
+                if (c) {
+                  c.due = now() - 1000;
+                  persist();
+                  renderLibrary();
+                  showToast('Marked due for immediate review');
+                }
+              } else if (action === 'delete') {
+                openConfirm({
+                  title: 'Delete card?',
+                  message: 'This permanently removes the card and its SM-2 schedule.',
+                  buttons: [
+                    { label: 'Cancel' },
+                    {
+                      label: 'Delete',
+                      className: 'px-3 py-1.5 text-xs font-medium rounded-lg bg-rose-600 hover:bg-rose-700 text-white',
+                      onClick: () => {
+                        cards = cards.filter(x => x.id !== id);
+                        persist();
+                        renderLibrary();
+                        showToast('Card deleted');
+                      }
+                    }
+                  ]
+                });
+              }
+            });
+          });
+        }
+
+        renderChart();
+        if (window.lucide) lucide.createIcons();
+      }
+
+      function renderChart() {
+        const canvas = $('breakdown-chart');
+        if (!canvas || typeof Chart === 'undefined') return;
+
+        const isDark = document.documentElement.classList.contains('dark');
+        const textColor = isDark ? '#cbd5e1' : '#334155';
+        const gridColor = isDark ? 'rgba(148,163,184,0.12)' : 'rgba(148,163,184,0.25)';
+
+        $('chart-by-type').className = 'px-2.5 py-1 text-xs font-medium rounded-md transition ' + (
+          chartMode === 'type' ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-xs' : 'text-slate-500'
+        );
+        $('chart-by-subject').className = 'px-2.5 py-1 text-xs font-medium rounded-md transition ' + (
+          chartMode === 'subject' ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-xs' : 'text-slate-500'
+        );
+
+        const counts = {};
+        if (chartMode === 'type') {
+          MISTAKE_TYPES.forEach(t => counts[t] = 0);
+          cards.forEach(c => { counts[c.mistakeType] = (counts[c.mistakeType] || 0) + 1; });
+        } else {
+          cards.forEach(c => { counts[c.subject] = (counts[c.subject] || 0) + 1; });
+        }
+
+        const entries = Object.entries(counts)
+          .filter(([, v]) => chartMode === 'type' || v > 0)
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 10);
+
+        const labels = entries.length ? entries.map(e => e[0]) : ['No cards'];
+        const values = entries.length ? entries.map(e => e[1]) : [0];
+
+        if (breakdownChart) breakdownChart.destroy();
+        breakdownChart = new Chart(canvas, {
+          type: 'bar',
+          data: {
+            labels,
+            datasets: [{
+              label: 'Cards',
+              data: values,
+              backgroundColor: labels.map((_, i) => CHART_COLORS[i % CHART_COLORS.length]),
+              borderRadius: 6,
+              maxBarThickness: 28
+            }]
+          },
+          options: {
+            indexAxis: 'y',
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { display: false },
+              tooltip: { enabled: true }
+            },
+            scales: {
+              x: {
+                beginAtZero: true,
+                ticks: { stepSize: 1, color: textColor, font: { size: 11 } },
+                grid: { color: gridColor }
+              },
+              y: {
+                ticks: { color: textColor, font: { size: 11 } },
+                grid: { display: false }
+              }
+            }
+          }
+        });
+      }
+
+      // Edit modal
+      function openEditModal(id) {
+        const card = cards.find(c => c.id === id);
+        if (!card) return;
+        $('edit-id').value = card.id;
+        $('edit-subject').value = SUBJECTS.includes(card.subject) ? card.subject : SUBJECTS[0];
+        $('edit-type').value = MISTAKE_TYPES.includes(card.mistakeType) ? card.mistakeType : MISTAKE_TYPES[0];
+        $('edit-topic').value = card.topic || '';
+        $('edit-ref').value = card.ref || '';
+        $('edit-prompt').value = card.prompt || '';
+        $('edit-trigger').value = card.trigger || '';
+        $('edit-trap').value = card.trap || '';
+        $('edit-modal').classList.remove('hidden');
+      }
+
+      function closeEditModal() {
+        $('edit-modal').classList.add('hidden');
+      }
+
+      // CSV Parsing (handles quotes, commas, tabs)
+      function parseDelimitedLine(line, delimiter) {
+        const out = [];
+        let cur = '';
+        let inQuotes = false;
+        for (let i = 0; i < line.length; i++) {
+          const ch = line[i];
+          if (ch === '"') {
+            if (inQuotes && line[i + 1] === '"') {
+              cur += '"';
+              i++;
+            } else {
+              inQuotes = !inQuotes;
+            }
+          } else if (ch === delimiter && !inQuotes) {
+            out.push(cur.trim());
+            cur = '';
+          } else {
+            cur += ch;
+          }
+        }
+        out.push(cur.trim());
+        return out;
+      }
+
+      function parseBulkText(text) {
+        const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+        if (!lines.length) return [];
+        const delim = lines[0].includes('\t') ? '\t' : ',';
+        const firstCols = parseDelimitedLine(lines[0], delim).map(s => s.toLowerCase());
+        const hasHeader = firstCols.some(c => ['prompt', 'trigger', 'subject', 'mistake_type', 'mistaketype'].includes(c));
+        const startIdx = hasHeader ? 1 : 0;
+
+        const idxOf = (names, fallbackIdx) => {
+          if (!hasHeader) return fallbackIdx;
+          const found = firstCols.findIndex(c => names.includes(c));
+          return found >= 0 ? found : -1;
+        };
+
+        const iSub = idxOf(['subject'], 0);
+        const iTop = idxOf(['topic'], 1);
+        const iRef = idxOf(['ref', 'reference', 'source'], 2);
+        const iType = idxOf(['mistake_type', 'mistaketype', 'type'], 3);
+        const iPrompt = idxOf(['prompt', 'cue', 'question'], 4);
+        const iTrig = idxOf(['trigger', 'answer', 'takeaway'], 5);
+        const iTrap = idxOf(['trap', 'confuser', 'note'], 6);
+
+        const rows = [];
+        for (let i = startIdx; i < lines.length; i++) {
+          const cols = parseDelimitedLine(lines[i], delim);
+          const get = (idx) => (idx >= 0 && cols[idx] != null ? cols[idx].trim() : '');
+          const prompt = get(iPrompt);
+          const trigger = get(iTrig);
+          if (!prompt || !trigger) continue;
+
+          const rawSub = get(iSub);
+          const matchedSub = SUBJECTS.find(s => s.toLowerCase() === rawSub.toLowerCase()) || rawSub || 'Medicine';
+          const rawType = get(iType);
+          const matchedType = MISTAKE_TYPES.find(t => t.toLowerCase() === rawType.toLowerCase()) || MISTAKE_TYPES[0];
+
+          rows.push({
+            id: uid(),
+            subject: matchedSub,
+            topic: get(iTop),
+            ref: get(iRef),
+            mistakeType: matchedType,
+            prompt,
+            trigger,
+            trap: get(iTrap),
+            interval: 0, reps: 0, ease: 2.5, due: now() - 1000, lapses: 0, lastReviewed: null, isSample: false
+          });
+        }
+        return rows;
+      }
+
+      function downloadFile(filename, content, mime) {
+        const blob = new Blob([content], { type: mime });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+
+      function csvCell(v) {
+        const s = String(v == null ? '' : v);
+        return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+      }
+
+      function clearSampleCards() {
+        const count = cards.filter(c => c.isSample).length;
+        if (!count) { showToast('No sample cards to remove'); return; }
+        openConfirm({
+          title: 'Remove sample cards?',
+          message: `This removes ${count} starter sample card(s) and keeps all your own logged cards.`,
+          buttons: [
+            { label: 'Cancel' },
+            {
+              label: 'Remove samples',
+              className: 'px-3 py-1.5 text-xs font-medium rounded-lg bg-amber-600 hover:bg-amber-700 text-white',
+              onClick: () => {
+                cards = cards.filter(c => !c.isSample);
+                persist();
+                if (currentTab === 'revise') rebuildQueue();
+                if (currentTab === 'library') renderLibrary();
+                showToast(`Removed ${count} sample card(s)`);
+              }
+            }
+          ]
+        });
+      }
+
+      // Event wiring
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+      });
+      $('mobile-menu-btn').addEventListener('click', () => $('mobile-nav').classList.toggle('hidden'));
+      $('theme-toggle').addEventListener('click', () => applyTheme(!document.documentElement.classList.contains('dark')));
+
+      $('mode-due').addEventListener('click', () => { revMode = 'due'; rebuildQueue(); });
+      $('mode-all').addEventListener('click', () => { revMode = 'all'; rebuildQueue(); });
+      $('rev-subject').addEventListener('change', rebuildQueue);
+      $('rev-type').addEventListener('change', rebuildQueue);
+      $('btn-shuffle').addEventListener('click', shuffleQueue);
+      $('clear-samples-inline').addEventListener('click', clearSampleCards);
+
+      $('add-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        handleAddSave(false);
+      });
+      $('btn-save-revise').addEventListener('click', () => handleAddSave(true));
+
+      $('lib-search').addEventListener('input', renderLibrary);
+      $('lib-subject').addEventListener('change', renderLibrary);
+      $('lib-type').addEventListener('change', renderLibrary);
+      $('chart-by-type').addEventListener('click', () => { chartMode = 'type'; renderChart(); });
+      $('chart-by-subject').addEventListener('click', () => { chartMode = 'subject'; renderChart(); });
+
+      $('edit-close').addEventListener('click', closeEditModal);
+      $('edit-cancel').addEventListener('click', closeEditModal);
+      $('edit-modal').addEventListener('click', (e) => { if (e.target === $('edit-modal')) closeEditModal(); });
+      $('edit-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const id = $('edit-id').value;
+        const card = cards.find(c => c.id === id);
+        if (!card) return;
+        card.subject = $('edit-subject').value;
+        card.mistakeType = $('edit-type').value;
+        card.topic = $('edit-topic').value.trim();
+        card.ref = $('edit-ref').value.trim();
+        card.prompt = $('edit-prompt').value.trim();
+        card.trigger = $('edit-trigger').value.trim();
+        card.trap = $('edit-trap').value.trim();
+        persist();
+        closeEditModal();
+        if (currentTab === 'revise') renderCardStage();
+        if (currentTab === 'library') renderLibrary();
+        showToast('Card updated');
+      });
+
+      // Import / Export events
+      $('btn-download-template').addEventListener('click', () => {
+        const sample = [
+          'subject,topic,ref,mistake_type,prompt,trigger,trap',
+          'Medicine,Heart Failure,GT-5 · Q22,Concept gap,"First-line mortality-reducing classes in HFrEF?","ARNI/ACEi, Beta-blocker, MRA, SGLT2i","Loop diuretics relieve congestion only — no mortality benefit."'
+        ].join('\n');
+        downloadFile('errlog-template.csv', sample, 'text/csv;charset=utf-8');
+      });
+
+      $('csv-file-input').addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          $('csv-paste-input').value = String(reader.result || '');
+          showToast('File loaded — click Preview & Import');
+        };
+        reader.readAsText(file);
+      });
+
+      $('btn-preview-csv').addEventListener('click', () => {
+        pendingCsvRows = parseBulkText($('csv-paste-input').value);
+        const box = $('csv-preview-box');
+        if (!pendingCsvRows.length) {
+          box.classList.remove('hidden');
+          box.innerHTML = `<p class="text-xs text-rose-600 dark:text-rose-400">No valid rows detected. Make sure each row has at least a Prompt and Trigger column.</p>`;
+          return;
+        }
+        box.classList.remove('hidden');
+        box.innerHTML = `
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-medium text-emerald-700 dark:text-emerald-400">Ready to import ${pendingCsvRows.length} card(s)</span>
+            <button id="btn-confirm-csv" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition">Import All</button>
+          </div>
+          <div class="max-h-40 overflow-y-auto text-[11px] space-y-1 pr-1">
+            ${pendingCsvRows.slice(0, 8).map(r => `<div class="p-1.5 rounded bg-slate-50 dark:bg-slate-800 truncate"><strong>${escapeHtml(r.subject)}</strong> · ${escapeHtml(r.mistakeType)} — ${escapeHtml(r.prompt)}</div>`).join('')}
+            ${pendingCsvRows.length > 8 ? `<div class="text-slate-400">...and ${pendingCsvRows.length - 8} more</div>` : ''}
+          </div>
+        `;
+        $('btn-confirm-csv').addEventListener('click', () => {
+          cards = [...pendingCsvRows, ...cards];
+          const n = pendingCsvRows.length;
+          pendingCsvRows = [];
+          persist();
+          $('csv-paste-input').value = '';
+          $('csv-file-input').value = '';
+          box.classList.add('hidden');
+          showToast(`Imported ${n} card(s)`);
+        });
+      });
+
+      $('btn-clear-csv').addEventListener('click', () => {
+        $('csv-paste-input').value = '';
+        $('csv-file-input').value = '';
+        $('csv-preview-box').classList.add('hidden');
+        pendingCsvRows = [];
+      });
+
+      $('btn-export-json').addEventListener('click', () => {
+        const payload = { version: 1, exportedAt: new Date().toISOString(), stats, cards };
+        downloadFile(`errlog-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(payload, null, 2), 'application/json');
+        showToast('Exported JSON backup');
+      });
+
+      $('btn-export-csv').addEventListener('click', () => {
+        const header = 'subject,topic,ref,mistake_type,prompt,trigger,trap,interval_days,ease';
+        const lines = cards.map(c => [
+          c.subject, c.topic, c.ref, c.mistakeType, c.prompt, c.trigger, c.trap, c.interval || 0, (c.ease || 2.5).toFixed(2)
+        ].map(csvCell).join(','));
+        downloadFile(`errlog-cards-${new Date().toISOString().slice(0, 10)}.csv`, [header, ...lines].join('\n'), 'text/csv;charset=utf-8');
+        showToast('Exported CSV');
+      });
+
+      $('json-file-input').addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const parsed = JSON.parse(String(reader.result || ''));
+            const incoming = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.cards) ? parsed.cards : null);
+            if (!incoming) throw new Error('Invalid format');
+            openConfirm({
+              title: 'Import JSON backup',
+              message: `Found ${incoming.length} card(s). Merge with your current deck or replace everything?`,
+              buttons: [
+                { label: 'Cancel', onClick: () => { e.target.value = ''; } },
+                {
+                  label: 'Merge',
+                  className: 'px-3 py-1.5 text-xs font-medium rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white',
+                  onClick: () => {
+                    const existingIds = new Set(cards.map(c => c.id));
+                    const added = incoming.filter(c => c && c.prompt && c.trigger && !existingIds.has(c.id));
+                    cards = [...added, ...cards];
+                    persist();
+                    e.target.value = '';
+                    showToast(`Merged ${added.length} new card(s)`);
+                  }
+                },
+                {
+                  label: 'Replace',
+                  className: 'px-3 py-1.5 text-xs font-medium rounded-lg bg-rose-600 hover:bg-rose-700 text-white',
+                  onClick: () => {
+                    cards = incoming.filter(c => c && c.prompt && c.trigger);
+                    if (parsed.stats && typeof parsed.stats.totalReviews === 'number') stats = parsed.stats;
+                    persist();
+                    e.target.value = '';
+                    showToast(`Replaced deck (${cards.length} cards)`);
+                  }
+                }
+              ]
+            });
+          } catch (err) {
+            showToast('Could not parse JSON file', true);
+            e.target.value = '';
+          }
+        };
+        reader.readAsText(file);
+      });
+
+      $('btn-clear-samples').addEventListener('click', clearSampleCards);
+      $('btn-reset-all').addEventListener('click', () => {
+        openConfirm({
+          title: 'Delete all cards?',
+          message: 'This erases every card and resets your review counter. Export a JSON backup first if needed.',
+          buttons: [
+            { label: 'Cancel' },
+            {
+              label: 'Delete everything',
+              className: 'px-3 py-1.5 text-xs font-medium rounded-lg bg-rose-600 hover:bg-rose-700 text-white',
+              onClick: () => {
+                cards = [];
+                stats = { totalReviews: 0 };
+                persist();
+                showToast('All cards deleted');
+              }
+            }
+          ]
+        });
+      });
+
+      // Global keyboard shortcuts
+      document.addEventListener('keydown', (e) => {
+        const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+        const isTyping = tag === 'input' || tag === 'textarea' || tag === 'select';
+        const modalOpen = !$('edit-modal').classList.contains('hidden') || !$('confirm-modal').classList.contains('hidden');
+
+        if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && currentTab === 'add') {
+          e.preventDefault();
+          handleAddSave(false);
+          return;
+        }
+        if (e.key === 'Escape') {
+          closeEditModal();
+          $('confirm-modal').classList.add('hidden');
+          return;
+        }
+        if (isTyping || modalOpen || currentTab !== 'revise') return;
+
+        if (e.code === 'Space' || e.key === 'Enter') {
+          if (!answerRevealed && getCurrentCard()) {
+            e.preventDefault();
+            revealAnswer();
+          }
+        } else if (['1', '2', '3', '4'].includes(e.key) && answerRevealed) {
+          e.preventDefault();
+          rateCurrentCard(Number(e.key));
+        } else if (e.key.toLowerCase() === 'e') {
+          const c = getCurrentCard();
+          if (c) openEditModal(c.id);
+        } else if (e.key.toLowerCase() === 's') {
+          shuffleQueue();
+        }
+      });
+
+      // Boot
+      initSelectors();
+      updateBadges();
+      switchTab('revise');
+    })();
+  </script>
+</body>
+</html>
